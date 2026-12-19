@@ -1,6 +1,6 @@
 # ctfile-dl
 
-城通网盘（ctfile）分享链接的命令行下载器，支持访问密码分享、分块并发、断点续传与批量下载。
+城通网盘（ctfile）分享链接的下载器，提供命令行与图形界面两种使用方式，支持访问密码分享、分块并发、断点续传与批量下载。
 
 本项目为个人自用工具整理开源，与城通网盘及其运营方无任何关联，未获得其授权或认可。许可证为 GPL-3.0-or-later。
 
@@ -37,6 +37,7 @@
 - 支持 `--json` 结构化输出，便于脚本调用；支持 `--probe` 仅解析不下载
 - 磁盘空间预检查；中断与失败时保留状态文件，便于续传
 - 仅依赖 Python 3.8+ 标准库，无第三方依赖，也不需要外部下载工具
+- 附带 tkinter 图形界面，支持同一批链接共用密码、进度与速度显示、一键停止与续传
 
 ## 平台支持
 
@@ -46,6 +47,8 @@
 | Windows 10 / 11 x64 | 支持 | Python 3.8+，用 `build_exe.bat` 打包成 exe |
 | Windows 7 SP1 x86 / x64 | 支持 | 需 32 位 Python 3.8.10（最后一个支持 Win7 的版本）+ PyInstaller 5.13.2，用 `build_exe_win7.bat` 打包；详见下节 |
 | macOS | 可用未测试 | Python 3.8+，`build_exe.sh` 可打包，未做持续测试 |
+
+图形界面在下列平台的可用范围与命令行一致；Linux 侧需要系统 tk 运行库，详见“图形界面”一节。
 
 Windows 7 注意事项：
 
@@ -87,6 +90,41 @@ python3 ctfile_dl.py "https://url74.ctfile.com/f/12345678-1234567890-abcdef" \
 ```
 
 中断后重复执行同一条命令即可续传，无需额外参数。
+
+## 图形界面
+
+除命令行外，仓库提供基于 tkinter 的图形界面 `ctfile_gui.py`，下载内核与命令行完全一致，适合不便使用终端的场景。
+
+启动方式：
+
+```bash
+python3 ctfile_gui.py
+```
+
+以包安装后也可直接运行入口命令：
+
+```bash
+python -m pip install .
+ctfile-dl-gui
+```
+
+界面组成：
+
+- 链接输入区：每行一个链接，也可用空格分隔多个链接
+- 访问密码与 access_pass：access_pass 留空时自动读取本地缓存
+- 保存目录：可浏览选择，下次启动沿用上次设置
+- 高级选项：并发连接数、分块大小、下载线路、校验方式、限速、HTTP 代理
+- 进度区：进度条、百分比、已完成与总大小、实时速度、预计剩余时间
+- 日志区：逐条输出解析结果、失败原因与完成情况
+- 按钮：解析链接、开始下载、停止、打开目录、清空日志
+
+说明：
+
+- 配置保存在 `~/.config/ctfile-dl/gui.json`，Windows 下为 `%USERPROFILE%\.config\ctfile-dl\gui.json`
+- 点击停止或关闭窗口时，已下载的分块会保留，重新开始同一任务即可续传
+- 图形界面与命令行一样不含人机验证绕过能力，遇到验证仍需按下文说明获取一次 access_pass
+- Linux 需系统安装 tk 运行库：Debian/Ubuntu 执行 `apt install python3-tk`，Fedora 执行 `dnf install python3-tkinter`；Windows 官方 Python 安装包已自带
+- 在没有图形环境的机器上（如纯 SSH 会话）请使用命令行版本
 
 ## 参数说明
 
@@ -179,13 +217,13 @@ python3 ctfile_dl.py -i list.txt --out ./downloads --verify zip
 
 不需要 Python 环境的单文件可执行程序可用 PyInstaller 构建，仓库已提供 spec 与构建脚本。
 
-Windows 8 及以上（64 位，产物 `dist\ctfile-dl.exe`）：
+Windows 8 及以上（64 位，产物 `dist\ctfile-dl.exe` 与 `dist\ctfile-dl-gui.exe`）：
 
 ```bat
 build_exe.bat
 ```
 
-Windows 7 SP1（32 位 Python 3.8.10 + PyInstaller 5.13.2，产物同样为 `dist\ctfile-dl.exe`）：
+Windows 7 SP1（32 位 Python 3.8.10 + PyInstaller 5.13.2，产物同上两个文件）：
 
 ```bat
 build_exe_win7.bat
@@ -202,15 +240,17 @@ macOS / Linux（产物为当前平台的可执行文件，PyInstaller 不支持�
 ```bash
 python -m pip install pyinstaller
 python -m PyInstaller --noconfirm --clean ctfile_dl.spec
+python -m PyInstaller --noconfirm --clean ctfile_gui.spec
 ```
 
 注意：
 
 - 构建产物为单文件，不依赖 Python 环境，也无需安装 curl
 - 未签名的一体化可执行文件可能被杀毒软件误报，必要时自行签名或改用源码运行
-- 仓库附带 `.github/workflows/release.yml`，推送 `v*` 标签后会自动构建三个平台产物并创建 GitHub Release 附加文件
+- 图形界面产物为 `ctfile-dl-gui`（Windows 下为 `ctfile-dl-gui.exe`），打包为窗口程序，不弹出控制台
+- 仓库附带 `.github/workflows/release.yml`，推送 `v*` 标签后会自动构建五个平台产物并创建 GitHub Release 附加文件
 
-也可以按标准 Python 包安装，安装后获得 `ctfile-dl` 命令：
+也可以按标准 Python 包安装，安装后获得 `ctfile-dl` 命令与 `ctfile-dl-gui` 图形界面入口：
 
 ```bash
 python -m pip install .
@@ -222,12 +262,12 @@ ctfile-dl --version
 仓库自带的工作流会在推送形如 `v2.2.0` 的标签时执行以下流程：
 
 1. 在 Windows（x64、x86 两套）与 Linux 上分别跑离线测试
-2. 用 PyInstaller 构建 `ctfile-dl-win-x64.exe`、`ctfile-dl-win7-x86.exe` 与 `ctfile-dl-linux-x86_64.tar.gz`
-3. 自动创建 GitHub Release，附加上述三个文件并生成变更说明
+2. 用 PyInstaller 构建命令行与图形界面两套产物：`ctfile-dl-win-x64.exe`、`ctfile-dl-gui-win-x64.exe`、`ctfile-dl-win7-x86.exe`、`ctfile-dl-gui-win7-x86.exe` 与 `ctfile-dl-linux-x86_64.tar.gz`
+3. 自动创建 GitHub Release，附加上述五个文件并生成变更说明
 
 ```bash
-git tag v2.2.1
-git push origin v2.2.1
+git tag v2.3.0
+git push origin v2.3.0
 ```
 
 也可在 Actions 页面手动触发 `build-and-release` 工作流，此时只上传构建产物，不创建 Release。
@@ -238,20 +278,24 @@ git push origin v2.2.1
 
 ```bash
 python3 tests/test_offline.py
+python3 tests/test_gui_import.py
 ```
 
-覆盖用例：断点续传后内容一致、`--no-resume` 全量重下、503 重试恢复、持续失败时保留断点并返回失败、连续限流页面触发整体中止。
+覆盖用例：断点续传后内容一致、`--no-resume` 全量重下、503 重试恢复、持续失败时保留断点并返回失败、连续限流页面触发整体中止；另有一个不依赖图形环境的 GUI 模块导入测试（缺少 tkinter 时自动跳过）。
 
 ## 目录结构
 
 ```
 ctfile-dl/
-├── ctfile_dl.py                      # 主程序
+├── ctfile_dl.py                      # 命令行主程序与下载内核
+├── ctfile_gui.py                     # 图形界面
 ├── tests/
-│   └── test_offline.py               # 离线测试
+│   ├── test_offline.py               # 离线测试
+│   └── test_gui_import.py            # GUI 模块导入测试
 ├── setup.py                          # 标准包安装与入口点
 ├── pyproject.toml                    # 构建后端声明
-├── ctfile_dl.spec                    # PyInstaller 打包配置
+├── ctfile_dl.spec                    # 命令行版 PyInstaller 配置
+├── ctfile_gui.spec                   # 图形界面版 PyInstaller 配置
 ├── build_exe.bat                     # Windows 8+ 构建脚本
 ├── build_exe_win7.bat                # Windows 7 x86 构建脚本
 ├── build_exe.sh                      # macOS / Linux 构建脚本
@@ -276,6 +320,15 @@ ctfile-dl/
 - 通过 `python3 tests/test_offline.py`
 
 ## 更新记录
+
+### 2.3.0
+
+- 新增 tkinter 图形界面 `ctfile_gui.py`，覆盖解析、下载、停止、续传、进度与速度显示
+- 图形界面支持多链接共用密码、保存目录记忆、并发与分块、线路、校验方式、限速与 HTTP 代理设置
+- 新增 `ctfile_gui.spec`、`ctfile-dl-gui` 安装入口，构建脚本与 GitHub Actions 一并产出图形界面可执行文件
+- 修正接口返回 4xx 时的错误解析：现在会读取响应体中的 `code` 与 `msg`，提示具体原因而不是只显示 `HTTP Error`
+- 修正链接输入解析：同一行内以空格分隔的多个链接现在可以被正确拆分
+- 新增 GUI 模块导入测试
 
 ### 2.2.1
 
