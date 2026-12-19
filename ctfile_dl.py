@@ -33,7 +33,7 @@ def _setup_output():
 
 _setup_output()
 
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 
 API = "https://api.ctfile.com"
 DEFAULT_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
