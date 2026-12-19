@@ -52,7 +52,7 @@ Windows 7 注意事项：
 - 必须使用 32 位 Python 3.8.10，3.9 起不再支持 Windows 7；`build_exe_win7.bat` 会先检查版本与位数
 - PyInstaller 6.x 不再保证 Win7 可用，脚本固定安装 5.13.2
 - 系统需安装 SP1 及 TLS 1.2 相关更新（KB3140245），否则访问 HTTPS 接口会失败
-- Win7 自带 PowerShell 2.0，若命令行中文显示乱码，执行 `chcp 65001` 后重试
+- 程序启动时会把控制台代码页切到 65001 并按 UTF-8 输出，中文不会因 cp1252/GBK 编码报错；若仍显示乱码，可手动执行 `chcp 65001`
 
 ## 环境要求
 
@@ -226,8 +226,8 @@ ctfile-dl --version
 3. 自动创建 GitHub Release，附加上述三个文件并生成变更说明
 
 ```bash
-git tag v2.2.0
-git push origin v2.2.0
+git tag v2.2.1
+git push origin v2.2.1
 ```
 
 也可在 Actions 页面手动触发 `build-and-release` 工作流，此时只上传构建产物，不创建 Release。
@@ -276,6 +276,12 @@ ctfile-dl/
 - 通过 `python3 tests/test_offline.py`
 
 ## 更新记录
+
+### 2.2.1
+
+- 修复 Windows 控制台默认 cp1252/GBK 编码下输出中文触发 `UnicodeEncodeError` 的问题
+- 启动时自动把 Windows 控制台代码页切换为 65001，并按 UTF-8 输出，CI 与 Win7 实机均不再中断
+- Linux CI 改用 ubuntu-22.04 + Python 3.8，保证发布产物基于较老的 glibc，兼容更多发行版
 
 ### 2.2.0
 
