@@ -36,12 +36,27 @@
 - 下载后校验：文件大小，或调用 `unzip -t` 校验 ZIP 完整性
 - 支持 `--json` 结构化输出，便于脚本调用；支持 `--probe` 仅解析不下载
 - 磁盘空间预检查；中断与失败时保留状态文件，便于续传
-- 仅依赖 Python 3.8+ 标准库与系统 `curl`
+- 仅依赖 Python 3.8+ 标准库，无第三方依赖，也不需要外部下载工具
+
+## 平台支持
+
+| 平台 | 支持情况 | 说明 |
+| --- | --- | --- |
+| Linux x86_64 / i686 | 支持 | Python 3.8+，源码运行或用 `build_exe.sh` 打包；打包产物与构建机的 glibc 版本绑定，建议在目标发行版上构建 |
+| Windows 10 / 11 x64 | 支持 | Python 3.8+，用 `build_exe.bat` 打包成 exe |
+| Windows 7 SP1 x86 / x64 | 支持 | 需 32 位 Python 3.8.10（最后一个支持 Win7 的版本）+ PyInstaller 5.13.2，用 `build_exe_win7.bat` 打包；详见下节 |
+| macOS | 可用未测试 | Python 3.8+，`build_exe.sh` 可打包，未做持续测试 |
+
+Windows 7 注意事项：
+
+- 必须使用 32 位 Python 3.8.10，3.9 起不再支持 Windows 7；`build_exe_win7.bat` 会先检查版本与位数
+- PyInstaller 6.x 不再保证 Win7 可用，脚本固定安装 5.13.2
+- 系统需安装 SP1 及 TLS 1.2 相关更新（KB3140245），否则访问 HTTPS 接口会失败
+- Win7 自带 PowerShell 2.0，若命令行中文显示乱码，执行 `chcp 65001` 后重试
 
 ## 环境要求
 
 - Python 3.8 或更高版本
-- `curl`（用于分块下载，需在 PATH 中）
 - 可选：`unzip`（`--verify zip` 时需要）
 
 ## 安装
@@ -88,7 +103,7 @@ python3 ctfile_dl.py "https://url74.ctfile.com/f/12345678-1234567890-abcdef" \
 | `--chunk` | 分块大小，单位 MB，默认 4 |
 | `--retries` | 单个分块最大重试次数，默认 8 |
 | `--carrier` | 下载线路：1 电信，2 联通，3 移动，7 北美，默认 1 |
-| `--limit-rate` | 限速，透传给 curl，例如 `500k`、`2m` |
+| `--limit-rate` | 单任务总限速，例如 `500k`、`2m`、`1048576` |
 | `--proxy` | 代理地址，例如 `http://127.0.0.1:7890` |
 | `--user-agent` | 自定义 User-Agent |
 | `--timeout` | 接口超时秒数，同时作为单分块下载超时（分钟）的基准，默认 30 |
@@ -164,10 +179,16 @@ python3 ctfile_dl.py -i list.txt --out ./downloads --verify zip
 
 不需要 Python 环境的单文件可执行程序可用 PyInstaller 构建，仓库已提供 spec 与构建脚本。
 
-Windows（在 Windows 上执行，产物为 `dist\ctfile-dl.exe`）：
+Windows 8 及以上（64 位，产物 `dist\ctfile-dl.exe`）：
 
 ```bat
 build_exe.bat
+```
+
+Windows 7 SP1（32 位 Python 3.8.10 + PyInstaller 5.13.2，产物同样为 `dist\ctfile-dl.exe`）：
+
+```bat
+build_exe_win7.bat
 ```
 
 macOS / Linux（产物为当前平台的可执行文件，PyInstaller 不支持跨平台交叉构建）：
@@ -185,9 +206,9 @@ python -m PyInstaller --noconfirm --clean ctfile_dl.spec
 
 注意：
 
-- 构建生成的程序仍依赖系统中的 `curl`，目标机器需自行安装
+- 构建产物为单文件，不依赖 Python 环境，也无需安装 curl
 - 未签名的一体化可执行文件可能被杀毒软件误报，必要时自行签名或改用源码运行
-- 仓库附带 `.github/workflows/build-exe.yml`，打 `v*` 标签或手动触发即可在 GitHub Actions 的 Windows 环境构建并上传产物
+- 仓库附带 `.github/workflows/release.yml`，推送 `v*` 标签后会自动构建三个平台产物并创建 GitHub Release 附加文件
 
 也可以按标准 Python 包安装，安装后获得 `ctfile-dl` 命令：
 
@@ -195,6 +216,21 @@ python -m PyInstaller --noconfirm --clean ctfile_dl.spec
 python -m pip install .
 ctfile-dl --version
 ```
+
+## 发布到 GitHub Releases
+
+仓库自带的工作流会在推送形如 `v2.2.0` 的标签时执行以下流程：
+
+1. 在 Windows（x64、x86 两套）与 Linux 上分别跑离线测试
+2. 用 PyInstaller 构建 `ctfile-dl-win-x64.exe`、`ctfile-dl-win7-x86.exe` 与 `ctfile-dl-linux-x86_64.tar.gz`
+3. 自动创建 GitHub Release，附加上述三个文件并生成变更说明
+
+```bash
+git tag v2.2.0
+git push origin v2.2.0
+```
+
+也可在 Actions 页面手动触发 `build-and-release` 工作流，此时只上传构建产物，不创建 Release。
 
 ## 测试
 
@@ -216,9 +252,10 @@ ctfile-dl/
 ├── setup.py                          # 标准包安装与入口点
 ├── pyproject.toml                    # 构建后端声明
 ├── ctfile_dl.spec                    # PyInstaller 打包配置
-├── build_exe.bat                     # Windows 构建脚本
+├── build_exe.bat                     # Windows 8+ 构建脚本
+├── build_exe_win7.bat                # Windows 7 x86 构建脚本
 ├── build_exe.sh                      # macOS / Linux 构建脚本
-├── .github/workflows/build-exe.yml   # Windows 产物自动构建
+├── .github/workflows/release.yml     # 多平台构建与 Release 发布
 ├── README.md
 ├── LICENSE
 └── .gitignore
@@ -239,6 +276,14 @@ ctfile-dl/
 - 通过 `python3 tests/test_offline.py`
 
 ## 更新记录
+
+### 2.2.0
+
+- 下载实现改为纯 Python（http.client/urllib），移除对系统 `curl` 的依赖，Windows 7 无需额外安装下载工具
+- `--limit-rate` 由透传 curl 改为内置令牌桶限速，按任务总量计算
+- 新增 Windows 7 SP1 x86 构建脚本 `build_exe_win7.bat`（Python 3.8.10 32 位 + PyInstaller 5.13.2）
+- GitHub Actions 工作流扩展为 Windows x64、Windows 7 x86、Linux 三套产物，并在打包前跑离线测试
+- README 增加平台支持矩阵与 Windows 7 注意事项
 
 ### 2.1.0
 

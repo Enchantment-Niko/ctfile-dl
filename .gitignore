@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+downloads/
+*.part[0-9]*
+*.ctdl.json
+*.log

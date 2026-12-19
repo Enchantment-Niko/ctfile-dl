@@ -10,10 +10,11 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 API = "https://api.ctfile.com"
 DEFAULT_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -185,6 +186,23 @@ def human(n):
         n /= 1024.0
 
 
+def parse_rate(text):
+    if not text:
+        return 0
+    t = str(text).strip().lower().replace("/s", "")
+    mult = 1
+    if t.endswith("k"):
+        mult, t = 1024, t[:-1]
+    elif t.endswith("m"):
+        mult, t = 1024 * 1024, t[:-1]
+    elif t.endswith("g"):
+        mult, t = 1024 * 1024 * 1024, t[:-1]
+    try:
+        return max(0, int(float(t) * mult))
+    except ValueError:
+        raise ValueError(f"无法识别的限速值：{text}（示例：500k、2m、1048576）")
+
+
 def eta_text(sec):
     sec = int(max(0, sec))
     if sec >= 3600:
@@ -290,6 +308,9 @@ class Downloader:
         self.speed = 0.0
         self.give_up = 0
         self.abort_reason = ""
+        self.rate = parse_rate(getattr(args, "limit_rate", "") or "")
+        self.sent_bytes = 0
+        self.rate_t0 = time.time()
 
     def _chunk_len(self, i):
         return min((i + 1) * self.chunk, self.size) - i * self.chunk
@@ -328,35 +349,79 @@ class Downloader:
                 self.tokens[wid] = self.share.direct_url(self.args.carrier)
             return self.tokens[wid]
 
-    def _curl(self, url, start, end, tmp):
-        cmd = ["curl", "-sS", "-L", "--max-time", str(self.args.timeout * 60),
-               "-r", f"{start}-{end}", "-H", f"User-Agent: {self.args.user_agent}",
-               "-o", tmp, "-w", "%{http_code}"]
+    def _opener(self):
+        handlers = []
         if self.args.proxy:
-            cmd += ["--proxy", self.args.proxy]
+            handlers.append(urllib.request.ProxyHandler(
+                {"http": self.args.proxy, "https": self.args.proxy}))
         if self.args.insecure:
-            cmd.append("-k")
-        if self.args.limit_rate:
-            cmd += ["--limit-rate", self.args.limit_rate]
-        cmd.append(url)
+            import ssl
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            handlers.append(urllib.request.HTTPSHandler(context=ctx))
+        return urllib.request.build_opener(*handlers)
+
+    def _throttle(self, n):
+        if not self.rate:
+            return
+        with self.lock:
+            self.sent_bytes += n
+            expect = self.sent_bytes / self.rate
+        spent = time.time() - self.rate_t0
+        if expect > spent:
+            time.sleep(min(expect - spent, 5))
+
+    def _write_range(self, resp, head, start, want):
+        written = 0
+        with open(self.out, "r+b") as f:
+            f.seek(start)
+            if head:
+                f.write(head)
+                written += len(head)
+            remaining = want - written
+            while remaining > 0:
+                b = resp.read(min(1 << 20, remaining))
+                if not b:
+                    break
+                f.write(b)
+                written += len(b)
+                remaining -= len(b)
+                self._throttle(len(b))
+        return written
+
+    def _fetch(self, opener, url, start, end):
+        want = end - start + 1
+        req = urllib.request.Request(url, headers={
+            "User-Agent": self.args.user_agent,
+            "Range": f"bytes={start}-{end}",
+            "Accept-Encoding": "identity",
+            "Referer": "https://url74.ctfile.com/",
+        })
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True)
-        except FileNotFoundError:
-            raise RuntimeError("未找到 curl，请先安装 curl 后重试")
-        code = (r.stdout or "").strip()[-3:]
-        got = os.path.getsize(tmp) if os.path.exists(tmp) else 0
-        is_html = False
-        if got and got < 65536:
-            try:
-                with open(tmp, "rb") as f:
-                    head = f.read(256).lstrip().lower()
-                is_html = head.startswith(b"<!doctype") or head.startswith(b"<html")
-            except OSError:
-                pass
-        return code, got, is_html
+            resp = opener.open(req, timeout=self.args.timeout)
+        except urllib.error.HTTPError as e:
+            return str(e.code), 0, False
+        with resp:
+            code = resp.status
+            head = resp.read(256)
+            if head.lstrip().lower().startswith((b"<!doctype", b"<html")):
+                return str(code), len(head), True
+            if code == 206:
+                return str(code), self._write_range(resp, head, start, want), False
+            if code == 200:
+                skip = max(0, start - len(head))
+                while skip > 0:
+                    b = resp.read(min(1 << 20, skip))
+                    if not b:
+                        return str(code), 0, False
+                    skip -= len(b)
+                carry = head[start:] if start < len(head) else b""
+                return str(code), self._write_range(resp, carry, start, want), False
+            return str(code), 0, False
 
     def _worker(self, wid):
-        tmp = self.out + f".part{wid}"
+        opener = self._opener()
         while not self.stop.is_set():
             with self.lock:
                 while self.idx < self.total and self.idx in self.done:
@@ -373,16 +438,13 @@ class Downloader:
             while not self.stop.is_set():
                 try:
                     url = self._token(wid, refresh=(fails > 0 and fails % 6 == 0))
-                    code, got, is_html = self._curl(url, start, end, tmp)
+                    code, got, is_html = self._fetch(opener, url, start, end)
                 except Exception as e:
                     code, got, is_html = "", 0, False
                     if fails == 0:
                         self.log.info(f"连接异常：{e}")
                 if code == "206" and got == want:
                     ok = True
-                    break
-                if code == "200" and got == self.size:
-                    ok = "whole"
                     break
                 fails += 1
                 hint = "限流页面" if is_html else f"HTTP {code or '无响应'}"
@@ -406,30 +468,6 @@ class Downloader:
                     delay = min(3 * fails, 20)
                 self.stop.wait(delay)
             if self.stop.is_set():
-                return
-            try:
-                if ok == "whole":
-                    with open(tmp, "rb") as src, open(self.out, "r+b") as dst:
-                        src.seek(start)
-                        dst.seek(start)
-                        left = want
-                        while left > 0:
-                            b = src.read(min(1 << 20, left))
-                            if not b:
-                                raise IOError("源文件意外结束")
-                            dst.write(b)
-                            left -= len(b)
-                else:
-                    with open(tmp, "rb") as src, open(self.out, "r+b") as dst:
-                        dst.seek(start)
-                        while True:
-                            b = src.read(1 << 20)
-                            if not b:
-                                break
-                            dst.write(b)
-                os.remove(tmp)
-            except OSError as e:
-                self.log.info(f"分块 {i} 写入失败：{e}")
                 return
             with self.lock:
                 self.done.add(i)
@@ -577,7 +615,7 @@ def build_parser():
     p.add_argument("--carrier", type=int, default=1,
                    help="下载线路：1 电信 / 2 联通 / 3 移动 / 7 北美，默认 1")
     p.add_argument("--limit-rate", default="", metavar="RATE",
-                   help="限速，交给 curl，如 500k、2m")
+                   help="总限速，如 500k、2m、1048576")
     p.add_argument("--proxy", default="", help="代理，如 http://127.0.0.1:7890")
     p.add_argument("--user-agent", default=DEFAULT_UA, help="自定义 User-Agent")
     p.add_argument("--timeout", type=int, default=30,

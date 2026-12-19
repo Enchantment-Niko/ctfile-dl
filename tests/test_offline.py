@@ -35,21 +35,22 @@ def make_args(**kw):
     return a
 
 
-def local_curl(src, flaky_every=0):
+def local_fetch(src, out, flaky_every=0):
     counter = {"n": 0}
 
-    def _curl(url, start, end, tmp):
+    def _fetch(opener, url, start, end):
         counter["n"] += 1
         if flaky_every and counter["n"] % flaky_every == 0:
             return "503", 0, False
         with open(src, "rb") as f:
             f.seek(start)
             data = f.read(end - start + 1)
-        with open(tmp, "wb") as f:
+        with open(out, "r+b") as f:
+            f.seek(start)
             f.write(data)
         return "206", len(data), False
 
-    return _curl
+    return _fetch
 
 
 def md5(path):
@@ -86,7 +87,7 @@ def case_resume(tmpdir):
     dl._save_state()
 
     dl2 = mod.Downloader(FakeShare("src.bin", size), tmpdir, make_args(), log)
-    dl2._curl = local_curl(src)
+    dl2._fetch = local_fetch(src, dl2.out)
     ok, err = dl2.run()
     assert ok, err
     assert md5(src) == md5(dl2.out), "续传后内容不一致"
@@ -95,7 +96,7 @@ def case_resume(tmpdir):
 
     dl3 = mod.Downloader(FakeShare("src.bin", size), tmpdir,
                          make_args(no_resume=True), log)
-    dl3._curl = local_curl(src)
+    dl3._fetch = local_fetch(src, dl3.out)
     ok, err = dl3.run()
     assert ok, err
     assert md5(src) == md5(dl3.out), "--no-resume 全量下载内容不一致"
@@ -109,7 +110,7 @@ def case_retry(tmpdir):
     log = mod.Log(quiet=True)
     dl = mod.Downloader(FakeShare("src2.bin", size), tmpdir,
                         make_args(conns=2, retries=30, out=tmpdir), log)
-    dl._curl = local_curl(src, flaky_every=3)
+    dl._fetch = local_fetch(src, dl.out, flaky_every=3)
     ok, err = dl.run()
     assert ok, err
     assert md5(src) == md5(dl.out), "重试后内容不一致"
@@ -121,7 +122,7 @@ def case_give_up(tmpdir):
     log = mod.Log(quiet=True)
     dl = mod.Downloader(FakeShare("src3.bin", size), tmpdir,
                         make_args(conns=1, retries=2), log)
-    dl._curl = lambda u, s, e, t: ("503", 0, False)
+    dl._fetch = lambda o, u, s, e: ("503", 0, False)
     ok, err = dl.run()
     assert not ok, "持续失败时应返回失败"
     assert os.path.exists(dl.state_path), "失败后应保留状态文件以便续传"
@@ -133,18 +134,10 @@ def case_throttle(tmpdir):
     log = mod.Log(quiet=True)
     dl = mod.Downloader(FakeShare("src4.bin", size), tmpdir,
                         make_args(conns=1, retries=1), log)
-    html = os.path.join(tmpdir, "err.html")
-    with open(html, "wb") as f:
-        f.write(b"<!DOCTYPE html><html><title>503</title></html>")
+    def fake(opener, url, start, end):
+        return "200", 29, True
 
-    def fake(url, start, end, tmp):
-        with open(html, "rb") as f:
-            data = f.read()
-        with open(tmp, "wb") as f:
-            f.write(data)
-        return "200", len(data), True
-
-    dl._curl = fake
+    dl._fetch = fake
     ok, err = dl.run()
     assert not ok
     assert dl.abort_reason, "连续限流后应给出中止原因"
