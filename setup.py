@@ -25,11 +25,16 @@ setup(
     long_description=LONG_DESC,
     long_description_content_type="text/markdown",
     license="GPL-3.0-or-later",
-    py_modules=["ctfile_dl"],
+    py_modules=["ctfile_dl", "ctfile_gui"],
     python_requires=">=3.8",
-    entry_points={"console_scripts": ["ctfile-dl=ctfile_dl:cli"]},
+    entry_points={
+        "console_scripts": ["ctfile-dl=ctfile_dl:cli"],
+        "gui_scripts": ["ctfile-dl-gui=ctfile_gui:main"],
+    },
     classifiers=[
         "Environment :: Console",
+        "Environment :: X11 Applications",
+        "Environment :: Win32 (MS Windows)",
         "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
         "Programming Language :: Python :: 3",
         "Topic :: Utilities",

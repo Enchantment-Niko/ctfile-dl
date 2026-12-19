@@ -7,6 +7,7 @@ if errorlevel 1 (
 )
 python -m pip install --upgrade pip pyinstaller || exit /b 1
 python -m PyInstaller --noconfirm --clean ctfile_dl.spec || exit /b 1
+python -m PyInstaller --noconfirm --clean ctfile_gui.spec || exit /b 1
 echo.
-echo 构建完成：dist\ctfile-dl.exe
+echo 构建完成：dist\ctfile-dl.exe、dist\ctfile-dl-gui.exe
 echo 若目标机器是 Windows 7 或需要 32 位程序，请改用 build_exe_win7.bat。

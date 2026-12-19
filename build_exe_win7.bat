@@ -14,6 +14,7 @@ if errorlevel 1 (
 python -m pip install --upgrade "pip<24.1" || exit /b 1
 python -m pip install "pyinstaller==5.13.2" || exit /b 1
 python -m PyInstaller --noconfirm --clean ctfile_dl.spec || exit /b 1
+python -m PyInstaller --noconfirm --clean ctfile_gui.spec || exit /b 1
 
 echo.
-echo 构建完成：dist\ctfile-dl.exe（32 位，可在 Windows 7 SP1 及以上运行）
+echo 构建完成：dist\ctfile-dl.exe、dist\ctfile-dl-gui.exe（32 位，可在 Windows 7 SP1 及以上运行）

@@ -33,7 +33,7 @@ def _setup_output():
 
 _setup_output()
 
-VERSION = "2.2.1"
+VERSION = "2.3.0"
 
 API = "https://api.ctfile.com"
 DEFAULT_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -115,8 +115,18 @@ class Client:
         return urllib.request.build_opener(*handlers)
 
     def _request(self, req):
-        with self._opener().open(req, timeout=self.timeout) as r:
-            raw = r.read()
+        try:
+            with self._opener().open(req, timeout=self.timeout) as r:
+                raw = r.read()
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                d = json.loads(raw)
+            except ValueError:
+                d = {"code": e.code, "msg": str(e.reason)}
+            if isinstance(d, dict) and "code" not in d:
+                d["code"] = e.code
+            return d
         try:
             return json.loads(raw)
         except ValueError:
